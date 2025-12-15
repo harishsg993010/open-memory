@@ -70,6 +70,22 @@ impl Retriever {
     ) -> Result<Vec<ScoredChunk>> {
         let now = Utc::now().timestamp();
 
+        // Debug: count unique session IDs in results
+        let mut session_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for result in &results {
+            if let Some(payload) = &result.payload {
+                if let Ok(p) = serde_json::from_value::<ChunkPayload>(payload.clone()) {
+                    *session_counts.entry(p.session_id).or_insert(0) += 1;
+                }
+            }
+        }
+        debug!(
+            target_session = %session_id.0,
+            unique_sessions = session_counts.len(),
+            session_breakdown = ?session_counts,
+            "Session IDs in search results"
+        );
+
         let mut scored: Vec<ScoredChunk> = results
             .into_iter()
             .filter_map(|result| {

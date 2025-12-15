@@ -273,7 +273,7 @@ impl MemoryRouter {
                 &query,
                 query_embedding,
                 self.retriever.retrieve_topk(),
-                0.35, // lambda for text/vector balance
+                1.0, // lambda=1.0 means full vector search only (no BM25)
             )
             .await?;
 
@@ -360,7 +360,7 @@ impl MemoryRouter {
 
     /// Build a query string from recent messages for retrieval
     fn build_retrieval_query(&self, messages: &[ChatMessage]) -> Result<String> {
-        // Use the last user message as the primary query
+        // Use only the last user message as query (cleaner for semantic search)
         let last_user = messages
             .iter()
             .rev()
@@ -368,24 +368,8 @@ impl MemoryRouter {
             .map(|m| m.content_text())
             .unwrap_or_default();
 
-        // Optionally include context from recent assistant responses
-        let recent_context: String = messages
-            .iter()
-            .rev()
-            .take(3)
-            .filter(|m| m.role == Role::Assistant)
-            .map(|m| m.content_text())
-            .collect::<Vec<_>>()
-            .join(" ");
-
-        let query = if recent_context.is_empty() {
-            last_user
-        } else {
-            format!("{} {}", last_user, recent_context)
-        };
-
         // Truncate to reasonable length
-        let truncated = self.token_counter.truncate_to_budget(&query, 200);
+        let truncated = self.token_counter.truncate_to_budget(&last_user, 200);
         Ok(truncated)
     }
 

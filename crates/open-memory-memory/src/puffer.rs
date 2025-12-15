@@ -6,6 +6,33 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tracing::{debug, info, instrument, warn};
 
+/// Sanitize text for BM25 query parser
+/// Removes special characters that break tantivy's query parser
+fn sanitize_bm25_query(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    for c in text.chars() {
+        // Only keep alphanumeric and spaces (replace ALL other chars including newlines)
+        if c.is_alphanumeric() {
+            result.push(c);
+        } else {
+            // Replace all non-alphanumeric with space
+            result.push(' ');
+        }
+    }
+    // Collapse multiple spaces
+    let mut prev_space = false;
+    let collapsed: String = result
+        .chars()
+        .filter(|&c| {
+            let is_space = c == ' ';
+            let keep = !is_space || !prev_space;
+            prev_space = is_space;
+            keep
+        })
+        .collect();
+    collapsed.trim().to_string()
+}
+
 /// Puffer REST API client
 pub struct PufferClient {
     client: Client,
@@ -66,6 +93,7 @@ struct HybridSearchRequest {
     lambda: f32,
     fusion_method: String,
     candidates_per_source: usize,
+    include_payload: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -310,6 +338,16 @@ impl PufferClient {
             warn!("Failed to insert text documents (non-fatal): {}", body);
         }
 
+        // Flush vector index to make chunks immediately searchable
+        let flush_response = self
+            .client
+            .post(&self.url(&format!("/v1/collections/{}/flush", self.config.collection)))
+            .send()
+            .await;
+        if let Err(e) = flush_response {
+            warn!("Failed to flush collection: {}", e);
+        }
+
         debug!(chunk_count = chunks.len(), "Inserted chunks into puffer");
         Ok(())
     }
@@ -323,13 +361,17 @@ impl PufferClient {
         top_k: usize,
         lambda: f32,
     ) -> Result<Vec<SearchResult>> {
+        // Sanitize query text to avoid BM25 parser errors
+        let sanitized_query = sanitize_bm25_query(text_query);
+
         let request = HybridSearchRequest {
-            text_query: text_query.to_string(),
+            text_query: sanitized_query,
             vector: query_embedding.to_vec(),
             top_k,
             lambda,
             fusion_method: "rrf".to_string(),
             candidates_per_source: 100,
+            include_payload: true,
         };
 
         let response = self
