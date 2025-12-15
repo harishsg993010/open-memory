@@ -1,0 +1,22 @@
+[package]
+name = "open-memory-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Core types, configuration, and error handling for open-memory"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+dotenvy = { workspace = true }
+envy = { workspace = true }
+tracing = { workspace = true }
+tiktoken-rs = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
